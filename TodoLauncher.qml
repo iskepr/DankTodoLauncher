@@ -7,7 +7,7 @@ QtObject {
 
     property var pluginService: null
     property string trigger: "^"
-    property string pluginName: "todoLuncher"
+    property string pluginName: "todoLauncher"
 
     property string exportPath: "~/Downloads/tasks.md"
 

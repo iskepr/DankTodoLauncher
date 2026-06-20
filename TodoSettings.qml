@@ -5,7 +5,7 @@ import qs.Modules.Plugins
 
 PluginSettings {
 id: root
-pluginId: "todoLuncher"
+pluginId: "todoLauncher"
 
 StyledText {
     width: parent.width
