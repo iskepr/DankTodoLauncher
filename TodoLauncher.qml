@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
-import qs.Services
 import "FolderRouter.js" as Router
+import "VaultStore.js" as Store
 
 QtObject {
     id: root
@@ -14,6 +14,14 @@ QtObject {
 
     property string language: "en"
 
+    // إعدادات الڤولت: مسار مجلد الڤولت، ومجلد المهام جوّاه
+    property string vaultPath: ""
+    property string vaultSubfolder: "Tasks"
+    property bool vaultMode: false
+    property var vaultContents: ({})
+    property var vaultErrors: ({})
+    property double lastRead: 0
+
     property string clearDone: language === "en" ? "clear" : "مسح"
     property string clearAll: language === "en" ? "clear all" : "مسح الكل"
     property string exportTasks: language === "en" ? "export" : "تصدير"
@@ -22,8 +30,13 @@ QtObject {
     property var folders: []
 
     property string notice: ""
+    property string vaultError: ""
 
     signal itemsChanged
+
+    property Vault vault: Vault {
+        id: vault
+    }
 
     property var i18n: {
         "en": {
@@ -46,6 +59,13 @@ QtObject {
             "folderTaskOne": "1 task",
             "folderTaskMany": "%1 tasks",
             "noticeHint": "Write the task name again with a known folder suffix",
+            "writeFailed": "Could not write: ",
+            "readFailed": "Could not read the file",
+            "staleTask": "The file changed, the list was reloaded",
+            "vaultErrorHint": "Check the vault path in the plugin settings",
+            "blockedWrite": "File is not readable, nothing was written: ",
+            "vaultMissing": "Vault folder does not exist, check the path in the settings",
+            "vaultNotWritable": "Vault folder is not writable, check the path in the settings",
             "mdCurrent": "# Current Tasks\n\n",
             "mdCompleted": "\n# Completed Tasks\n"
         },
@@ -69,6 +89,13 @@ QtObject {
             "folderTaskOne": "مهمة واحدة",
             "folderTaskMany": "%1 مهمة",
             "noticeHint": "اكتب اسم المهمة تاني بلاحقة معروفة",
+            "writeFailed": "مقدرتش أكتب: ",
+            "readFailed": "مقدرتش أقرا الملف",
+            "staleTask": "الملف اتغيّر، القائمة اتحدثت",
+            "vaultErrorHint": "راجع مسار الڤولت في إعدادات البلجن",
+            "blockedWrite": "الملف مش مقروء، مفيش حاجة اتكتبت: ",
+            "vaultMissing": "مجلد الڤولت مش موجود، راجع المسار في الإعدادات",
+            "vaultNotWritable": "مجلد الڤولت مش قابل للكتابة، راجع المسار في الإعدادات",
             "mdCurrent": "# المهام الحالية\n\n",
             "mdCompleted": "\n# المهام المكتملة\n"
         }
@@ -100,6 +127,8 @@ QtObject {
         trigger = pluginService.loadPluginData(root.pluginName, "trigger", root.trigger);
         exportPath = pluginService.loadPluginData(root.pluginName, "exportPath", root.exportPath);
         language = pluginService.loadPluginData(root.pluginName, "language", "en");
+        vaultPath = pluginService.loadPluginData(root.pluginName, "vaultPath", "");
+        vaultSubfolder = pluginService.loadPluginData(root.pluginName, "vaultSubfolder", "Tasks");
         folders = Router.foldersFrom(pluginService.loadPluginData(root.pluginName, "folders", []));
 
         let savedData = pluginService.loadPluginData(root.pluginName, "tasksData", "[]");
@@ -111,6 +140,8 @@ QtObject {
         } catch (e) {
             tasksList = [];
         }
+
+        refreshVault();
     }
 
     function saveTasks() {
@@ -119,6 +150,146 @@ QtObject {
         }
         root.itemsChanged();
     }
+
+    // ---------- الڤولت ----------
+
+    function folderById(folderId) {
+        for (let i = 0; i < folders.length; i++) {
+            if (folders[i].id === folderId)
+                return folders[i];
+        }
+        return {
+            id: Router.GENERAL_ID,
+            name: root.t("generalFolder"),
+            aliases: [],
+            path: ""
+        };
+    }
+
+    function syncVaultSettings() {
+        vault.vaultPath = root.vaultPath;
+        vault.subfolder = root.vaultSubfolder;
+        vault.folders = root.folders;
+    }
+
+    function rebuildFromVault() {
+        let list = [];
+        for (let i = 0; i < root.folders.length; i++) {
+            let id = root.folders[i].id;
+            if (root.vaultContents[id] === undefined)
+                continue;
+            list = list.concat(Store.parse(root.vaultContents[id], id));
+        }
+        tasksList = list;
+        root.itemsChanged();
+    }
+
+    // بنقرا كل ملفات الفولدرات مرة واحدة
+    function refreshVault() {
+        syncVaultSettings();
+        root.lastRead = Date.now();
+        if (String(root.vaultPath || "").trim() === "") {
+            root.vaultMode = false;
+            root.vaultContents = ({});
+            root.vaultErrors = ({});
+            return;
+        }
+        root.vaultMode = true;
+
+        vault.checkDir(root.vaultPath, function (code) {
+            if (code !== 0) {
+                root.vaultContents = ({});
+                root.vaultErrors = ({});
+                root.vaultError = root.t(code === 3 ? "vaultMissing" : "vaultNotWritable");
+                root.rebuildFromVault();
+                return;
+            }
+            readFolders();
+        });
+    }
+
+    function readFolders() {
+        let list = [];
+        for (let i = 0; i < root.folders.length; i++)
+            list.push({
+                id: root.folders[i].id,
+                path: vault.pathFor(root.folders[i])
+            });
+
+        vault.readAll(list, function (map) {
+            let contents = ({});
+            let errors = ({});
+            for (let i = 0; i < list.length; i++) {
+                let rec = map[list[i].path];
+                if (!rec || rec.status === "unreadable") {
+                    // مش بنكتب فوق ملف مش مقروء، عشان مفيش مهمة تضيع
+                    errors[list[i].id] = root.t("readFailed") + " · " + root.folderById(list[i].id).name;
+                    continue;
+                }
+                contents[list[i].id] = rec.text;
+            }
+            root.vaultContents = contents;
+            root.vaultErrors = errors;
+            root.vaultError = "";
+            for (let id in errors) {
+                root.vaultError = errors[id];
+                break;
+            }
+            root.rebuildFromVault();
+        });
+    }
+
+    function vaultWrite(folderId, content) {
+        let folder = root.folderById(folderId);
+        if (root.vaultErrors[folderId]) {
+            root.vaultError = root.t("blockedWrite") + folder.name;
+            root.itemsChanged();
+            return;
+        }
+        root.vaultContents[folderId] = content;
+        root.rebuildFromVault();
+
+        let path = vault.pathFor(folder);
+        vault.write(path, content, vault.canCreate(folder), function (code, out, err) {
+            if (code !== 0) {
+                // التغيير فضل في الذاكرة، فمفيش مهمة ضاعت، والخطأ باين
+                root.vaultError = root.t("writeFailed") + (String(err || "").trim() || code);
+                root.itemsChanged();
+                return;
+            }
+            root.vaultError = "";
+            vault.readAll([{ id: folderId, path: path }], function (map) {
+                let rec = map[path];
+                if (!rec || rec.status !== "ok")
+                    return;
+                if (rec.text !== content) {
+                    // اتعدّل من برّه في نفس اللحظة، فالملف هو الحقيقة
+                    root.vaultContents[folderId] = rec.text;
+                    root.rebuildFromVault();
+                }
+            });
+        });
+    }
+
+    function clearVault(onlyDone) {
+        for (let i = 0; i < root.folders.length; i++) {
+            let id = root.folders[i].id;
+            let content = root.vaultContents[id];
+            if (content === undefined)
+                continue;
+            let tasks = Store.parse(content, id);
+            let drop = [];
+            for (let j = 0; j < tasks.length; j++) {
+                if (!onlyDone || tasks[j].done)
+                    drop.push(tasks[j].index);
+            }
+            if (drop.length === 0)
+                continue;
+            root.vaultWrite(id, Store.removeIndexes(content, drop));
+        }
+    }
+
+    // ---------- العرض ----------
 
     function folderName(folderId) {
         for (let i = 0; i < folders.length; i++) {
@@ -135,6 +306,14 @@ QtObject {
                 return id;
         }
         return Router.GENERAL_ID;
+    }
+
+    function taskById(id) {
+        for (let i = 0; i < tasksList.length; i++) {
+            if (tasksList[i].id === id)
+                return tasksList[i];
+        }
+        return null;
     }
 
     function routeComment(routed) {
@@ -158,6 +337,9 @@ QtObject {
     }
 
     function getItems(query) {
+        if (root.vaultMode && Date.now() - root.lastRead > 1500)
+            root.refreshVault();
+
         query = query.trim();
         const items = [];
         const isCommand = query === root.clearDone || query === root.clearAll || query === root.exportTasks;
@@ -216,6 +398,17 @@ QtObject {
                 action: "noop",
                 categories: ["Todo"],
                 _preScored: 95000
+            });
+        }
+
+        if (root.vaultError !== "" && query === "") {
+            items.push({
+                name: root.vaultError,
+                icon: "material:error",
+                comment: root.t("vaultErrorHint"),
+                action: "noop",
+                categories: ["Todo"],
+                _preScored: 94000
             });
         }
 
@@ -324,27 +517,51 @@ QtObject {
                     routed = parsed;
             } catch (e) {}
 
+            let taskText = String(routed.text || "").trim();
+            if (taskText === "")
+                return;
+            let target = root.folderOf({ folder: routed.folderId });
+            root.notice = routed.status === "unknown" || routed.status === "ambiguous" ? root.routeComment(routed) : "";
+
+            if (root.vaultMode) {
+                root.vaultWrite(target, Store.appendTask(root.vaultContents[target] || "", taskText, false));
+                return;
+            }
+
             tasksList.push({
                 id: Date.now().toString(),
-                text: routed.text,
-                folder: root.folderOf({ folder: routed.folderId }),
+                text: taskText,
+                folder: target,
                 done: false,
                 completionDate: null
             });
-            root.notice = routed.status === "unknown" || routed.status === "ambiguous" ? root.routeComment(routed) : "";
             saveTasks();
         } else if (actionType === "toggle") {
+            if (root.vaultMode) {
+                let task = root.taskById(payload);
+                if (!task) {
+                    root.vaultError = root.t("staleTask");
+                    root.refreshVault();
+                    return;
+                }
+                let content = root.vaultContents[task.folder] || "";
+                let next = Store.toggleAt(content, task.index, task.text, Store.today());
+                if (next === null) {
+                    root.vaultError = root.t("staleTask");
+                    root.refreshVault();
+                    return;
+                }
+                root.vaultWrite(task.folder, next);
+                return;
+            }
+
             for (let i = 0; i < tasksList.length; i++) {
                 if (tasksList[i].id === payload) {
                     let isDone = !tasksList[i].done;
                     tasksList[i].done = isDone;
 
                     if (isDone) {
-                        let d = new Date();
-                        let yyyy = d.getFullYear();
-                        let mm = ("0" + (d.getMonth() + 1)).slice(-2);
-                        let dd = ("0" + d.getDate()).slice(-2);
-                        tasksList[i].completionDate = yyyy + "-" + mm + "-" + dd;
+                        tasksList[i].completionDate = Store.today();
                     } else {
                         tasksList[i].completionDate = null;
                     }
@@ -353,11 +570,20 @@ QtObject {
             }
             saveTasks();
         } else if (actionType === "clearDone") {
+            if (root.vaultMode) {
+                root.clearVault(true);
+                return;
+            }
             tasksList = tasksList.filter(function (t) {
                 return !t.done;
             });
             saveTasks();
         } else if (actionType === "clearAll") {
+            if (root.vaultMode) {
+                root.clearVault(false);
+                root.notice = "";
+                return;
+            }
             tasksList = [];
             root.notice = "";
             saveTasks();

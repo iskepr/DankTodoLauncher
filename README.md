@@ -25,10 +25,55 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
   * A single letter picks the folder whose name starts with it (`- ح` → `حضور`).
   * No suffix means the default folder (initially `عام`). An unknown suffix keeps the task text intact, saves it in the default folder and shows a warning.
   * Folders and their extra symbols are managed from the plugin settings.
+* **Obsidian Vault**
+  * Point the plugin at an Obsidian vault folder and every task lives in a plain markdown file Obsidian already reads as a task.
+  * Each folder maps to one file, with an optional path per folder (absolute, or relative to the vault).
+  * Written as `- [ ] text` and `- [x] text ✅ 2026-12-25`, so Obsidian's own task list and the Tasks plugin both pick them up.
+    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_tasks.png?raw=true" width="400" alt="Tasks read from the vault" />
 * **Markdown Export**
   * Export your current and completed tasks into a beautifully structured `.md` file with completion dates.
     <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/main/screenshots/export.png?raw=true" width="400" alt="Exporting Tasks" />
 
+
+## Obsidian Vault
+
+The plugin can read and write your tasks inside an Obsidian vault instead of its own local storage.
+
+### Settings
+
+* **Vault path** — absolute path to the vault folder, e.g. `/home/user/Obsidian/MyVault`. Leave it empty to keep the old local-only behaviour.
+* **Tasks subfolder** — folder inside the vault that holds the task files. Empty means the vault root, default is `Tasks`.
+* **File path per folder** — every routing folder has its own path field:
+  * empty → `<vault>/<tasks subfolder>/<folder name>.md`
+  * relative → resolved from the vault root, e.g. `Notes/todo.md`
+  * absolute (or `~/...`) → used as is
+* Each folder row shows the file it resolves to and whether that file is readable and writable. A missing file inside the vault is fine (it is created on the first task); a missing folder, or a file that cannot be read, shows an error and the plugin will not write over it.
+
+### File format
+
+```markdown
+# حضور
+
+- [ ] مراجعة محاضرة الأسبوع
+- [x] تسليم الواجب ✅ 2026-12-25
+```
+
+* One task per line, `- [ ]` for pending and `- [x]` for done.
+* Completed tasks carry their completion date as `✅ YYYY-MM-DD`, the format the Obsidian Tasks plugin reads.
+* Anything else in the file (headings, notes, blank lines) is left untouched — the plugin only edits the task line it is changing.
+
+### Safety
+
+* Writes are atomic: the new content goes to `<file>.tmp` and is renamed over the file.
+* The first time the plugin edits a file it copies it to `<file>.bak` next to it, once.
+* If the vault path is missing or not writable, the launcher and the settings both show a clear error and nothing is written.
+* A file that could not be read is never overwritten, so no task can be lost by a broken path.
+
+### Importing old tasks
+
+If you used the plugin before the vault, the settings page shows the old local tasks with an **استيراد للڤولت** button. It appends them to the folder files, re-reads every file to confirm they landed, and only then clears the old local storage.
+
+<br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
 
 ## Installation
 

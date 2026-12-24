@@ -2,7 +2,7 @@
   "id": "todoLauncher",
   "name": "Todo",
   "description": "A simple todo list plugin to manage, track, and export your daily tasks directly from the launcher.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "skepr",
   "icon": "checklist_rtl",
   "type": "launcher",

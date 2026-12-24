@@ -58,14 +58,15 @@ function foldersFrom(value) {
         out.push({
             id: String(item.id || "f" + i),
             name: name,
-            aliases: aliasList(item.aliases)
+            aliases: aliasList(item.aliases),
+            path: String(item.path === undefined || item.path === null ? "" : item.path).trim()
         })
     }
     for (var j = 0; j < out.length; j++) {
         if (out[j].id === GENERAL_ID)
             return out
     }
-    out.unshift({ id: GENERAL_ID, name: GENERAL_NAME, aliases: [] })
+    out.unshift({ id: GENERAL_ID, name: GENERAL_NAME, aliases: [], path: "" })
     return out
 }
 
