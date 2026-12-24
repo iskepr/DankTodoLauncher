@@ -23,6 +23,11 @@ function saveFolders() {
     root.saveValue("folders", folders);
 }
 
+function addFromField() {
+    root.addFolder(newFolderField.text);
+    newFolderField.text = "";
+}
+
 function addFolder(name) {
     name = (name || "").trim();
     if (name === "")
@@ -169,13 +174,28 @@ Column {
                     width: parent.width - 32
                     text: modelData.name
                     placeholderText: "Folder name"
-                    onEditingFinished: root.renameFolder(index, text)
+                    onEditingFinished: {
+                        let typed = text.trim()
+                        if (typed === "" || typed === root.folders[index].name)
+                            text = root.folders[index].name
+                        else
+                            root.renameFolder(index, typed)
+                    }
                 }
 
-                Item {
+                Rectangle {
                     width: 24
                     height: 24
                     visible: modelData.id !== "general"
+                    color: "transparent"
+                    radius: 4
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Delete folder"
+                    Keys.onReturnPressed: root.removeFolder(index)
+                    Keys.onSpacePressed: root.removeFolder(index)
 
                     StyledText {
                         anchors.centerIn: parent
@@ -212,9 +232,18 @@ Row {
         placeholderText: "New folder name"
     }
 
-    Item {
+    Rectangle {
         width: 88
         height: 32
+        color: "transparent"
+        radius: 4
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.primary
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: "Add folder"
+        Keys.onReturnPressed: root.addFromField()
+        Keys.onSpacePressed: root.addFromField()
 
         StyledText {
             anchors.centerIn: parent
@@ -226,10 +255,7 @@ Row {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                root.addFolder(newFolderField.text);
-                newFolderField.text = "";
-            }
+            onClicked: root.addFromField()
         }
     }
 }

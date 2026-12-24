@@ -21,9 +21,9 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
     <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/main/screenshots/clear_all.png?raw=true" width="400" alt="Clearing All Tasks" />
 * **Folders**
   * Sort tasks into folders straight from the task name: end it with a dash and the folder name.
-  * `^ Buy groceries - general` style suffixes are stripped from the saved task, and the task lands in that folder.
+  * `^ Buy groceries - عام` style suffixes are stripped from the saved task, and the task lands in that folder (the suffix has to match a folder from the settings, or one of its symbols).
   * A single letter picks the folder whose name starts with it (`- ح` → `حضور`).
-  * No suffix means the default folder (`عام`). An unknown suffix keeps the task text intact, saves it in `عام` and shows a warning.
+  * No suffix means the default folder (initially `عام`). An unknown suffix keeps the task text intact, saves it in the default folder and shows a warning.
   * Folders and their extra symbols are managed from the plugin settings.
 * **Markdown Export**
   * Export your current and completed tasks into a beautifully structured `.md` file with completion dates.
@@ -81,7 +81,7 @@ End the task name with a dash and a folder reference to route it:
 
 * Matching ignores Arabic diacritics, hamza forms (`أ إ آ` → `ا`), `ة`/`ه`, `ى`/`ي`, extra spaces, and accepts `-`, `–` and `—` as the separator.
 * The separator is the **last** dash that has a space next to it, so a name like `مراجعة كود - نسخة 2 - مذاكرة` keeps `مراجعة كود - نسخة 2` and routes to `مذاكرة`.
-* A single letter that matches more than one folder is treated as ambiguous: the task goes to `عام` and the warning lists the candidates.
+* A single letter that matches more than one folder is treated as ambiguous: the task goes to the default folder and the warning lists the candidates.
 * Typing a folder suffix in the launcher also filters the list to that folder (`^ صلي - ح` shows the `صلي` tasks in `حضور`).
 * Folders are stored in the plugin settings. `عام` is the default folder: it can be renamed, but not deleted, and tasks of a deleted folder fall back to it.
 

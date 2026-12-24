@@ -80,10 +80,10 @@ QtObject {
     }
 
     function fmt(template, values) {
-        let out = template;
-        for (let i = 0; i < values.length; i++)
-            out = out.replace("%" + (i + 1), values[i]);
-        return out;
+        return template.replace(/%([0-9]+)/g, function (match, index) {
+            let value = values[index - 1];
+            return value === undefined ? match : String(value);
+        });
     }
 
     Component.onCompleted: loadSettings()
@@ -220,7 +220,7 @@ QtObject {
         }
 
         const matched = routed !== null && routed.status === "match";
-        const searchText = matched ? routed.text : query;
+        const searchText = matched ? routed.text : (isCommand ? "" : query);
         const folderFilter = matched ? routed.folderId : "";
 
         let score = 90000;
