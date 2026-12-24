@@ -15,6 +15,7 @@ PluginSettings {
     property string vaultStatus: ""
     property var oldTasks: []
     property string importStatus: ""
+    property string folderStatus: ""
 
     property Vault vault: Vault {
         id: vault
@@ -51,38 +52,116 @@ PluginSettings {
     }
 
     function addFromField() {
-        root.addFolder(newFolderField.text);
-        newFolderField.text = "";
+        if (root.addFolder(newFolderField.text))
+            newFolderField.text = "";
+    }
+
+    // اسمين متكررين = نفس مسار الملف الافتراضي = مهام فولدر بتكتب فوق التاني
+    function nameTaken(name, skipIndex) {
+        let wanted = String(name || "").trim().toLowerCase();
+        for (let i = 0; i < root.folders.length; i++) {
+            if (i === skipIndex)
+                continue;
+            if (String(root.folders[i].name || "").trim().toLowerCase() === wanted)
+                return root.folders[i].name;
+        }
+        return "";
+    }
+
+    function pathClash(candidate, skipIndex) {
+        for (let i = 0; i < root.folders.length; i++) {
+            if (i === skipIndex)
+                continue;
+            if (Store.normalize(root.pathOf(root.folders[i])) === Store.normalize(candidate))
+                return root.folders[i].name;
+        }
+        return "";
     }
 
     function addFolder(name) {
         name = (name || "").trim();
         if (name === "")
-            return;
-        let list = folders.slice();
-        list.push({
+            return false;
+        if (root.nameTaken(name, -1) !== "") {
+            folderStatus = "فيه فولدر بنفس الاسم بالفعل";
+            return false;
+        }
+        syncVault();
+        let folder = {
             id: "f" + Date.now(),
             name: name,
             aliases: [],
             path: ""
-        });
+        };
+        let clash = root.pathClash(root.pathOf(folder), -1);
+        if (clash !== "") {
+            folderStatus = "مسار الملف بتاعه مستخدم في فولدر \"" + clash + "\"";
+            return false;
+        }
+        let list = folders.slice();
+        list.push(folder);
         folders = list;
+        folderStatus = "";
         saveFolders();
+        return true;
     }
 
-    function renameFolder(index, name) {
+    // اسم الفولدر هو اسم الملف، فبننقل الملف الأول وبعدها بنحفظ الاسم
+    function renameFolder(index, name, done) {
         name = (name || "").trim();
-        if (name === "" || !folders[index] || folders[index].name === name)
+        if (!folders[index] || name === "" || folders[index].name === name) {
+            if (done)
+                done(false, "");
             return;
-        let list = folders.slice();
-        list[index] = {
-            id: list[index].id,
+        }
+        if (root.nameTaken(name, index) !== "") {
+            folderStatus = "فيه فولدر بنفس الاسم بالفعل";
+            if (done)
+                done(false, folderStatus);
+            return;
+        }
+        let old = folders[index];
+        let next = {
+            id: old.id,
             name: name,
-            aliases: list[index].aliases || [],
-            path: list[index].path || ""
+            aliases: old.aliases || [],
+            path: old.path || ""
         };
-        folders = list;
-        saveFolders();
+        let apply = function () {
+            let list = folders.slice();
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].id === old.id)
+                    list[i] = next;
+            }
+            folders = list;
+            folderStatus = "";
+            saveFolders();
+            if (done)
+                done(true, "");
+        };
+        syncVault();
+        let from = root.pathOf(old);
+        let to = root.pathOf(next);
+        if (root.vaultPath() === "" || Store.normalize(from) === Store.normalize(to)) {
+            apply();
+            return;
+        }
+        let clash = root.pathClash(to, index);
+        if (clash !== "") {
+            folderStatus = "مسار الملف الجديد مستخدم في فولدر \"" + clash + "\"";
+            if (done)
+                done(false, folderStatus);
+            return;
+        }
+        vault.rename(from, to, function (code) {
+            if (code !== 0) {
+                folderStatus = code === 6 ? "فيه ملف بنفس الاسم في الڤولت، الاسم ماتغيّرش" : "نقل الملف فشل، الاسم ماتغيّرش";
+                if (done)
+                    done(false, folderStatus);
+                return;
+            }
+            apply();
+        });
     }
 
     function setAliases(index, text) {
@@ -112,24 +191,58 @@ PluginSettings {
         let value = (text || "").trim();
         if ((folders[index].path || "") === value)
             return;
-        let list = folders.slice();
-        list[index] = {
-            id: list[index].id,
-            name: list[index].name,
-            aliases: list[index].aliases || [],
+        syncVault();
+        let candidate = {
+            id: folders[index].id,
+            name: folders[index].name,
+            aliases: folders[index].aliases || [],
             path: value
         };
+        let clash = root.pathClash(root.pathOf(candidate), index);
+        if (clash !== "") {
+            // نفس المسار لفولدرين = كتابة فوق بعض، فبنرفض ونرجّع الحقل
+            folderStatus = "المسار ده مستخدم في فولدر \"" + clash + "\"، ماتحفظش";
+            folders = folders.slice();
+            return;
+        }
+        let list = folders.slice();
+        list[index] = candidate;
         folders = list;
+        folderStatus = "";
         saveFolders();
     }
 
+    // شيل الفولدر: مهامه بتتنقل لملف الفولدر الافتراضي والملف القديم بيتأرشف
     function removeFolder(index) {
         if (!folders[index] || folders[index].id === Router.GENERAL_ID)
             return;
-        let list = folders.slice();
-        list.splice(index, 1);
-        folders = list;
-        saveFolders();
+        let folder = folders[index];
+        let drop = function () {
+            let list = folders.slice();
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].id === folder.id) {
+                    list.splice(i, 1);
+                    break;
+                }
+            }
+            folders = list;
+            saveFolders();
+        };
+        syncVault();
+        if (root.vaultPath() === "") {
+            drop();
+            return;
+        }
+        let general = root.folderById(Router.GENERAL_ID);
+        folderStatus = "بننقل مهام " + folder.name + " لـ" + general.name + "...";
+        Store.mergeFolder(vault.io, root.pathOf(folder), root.pathOf(general), function (res) {
+            if (!res.ok) {
+                folderStatus = res.error === "unreadable" ? "مش هنشيل الفولدر: فيه ملف مش مقروء" : (res.error === "verify" ? "مش هنشيل الفولدر: مش متأكد إن المهام اتنقلت" : "مش هنشيل الفولدر: الكتابة فشلت");
+                return;
+            }
+            folderStatus = res.empty ? "" : "اتنقلت " + res.count + " مهمة لـ" + general.name;
+            drop();
+        });
     }
 
     // ---------- التحقق من المسارات ----------
@@ -203,6 +316,8 @@ PluginSettings {
             return "✕ المجلد مش قابل للكتابة";
         if (st === "nodir")
             return "✕ المجلد مش موجود";
+        if (st === "outside")
+            return "✕ مسار الملف برّه الڤولت";
         return "✕ " + st;
     }
 
@@ -215,6 +330,10 @@ PluginSettings {
         if (st === undefined || st === "")
             return Theme.surfaceVariantText;
         return Theme.error;
+    }
+
+    function folderStatusColor() {
+        return root.folderStatus.indexOf("اتنقلت") === 0 ? Theme.primary : Theme.error;
     }
 
     function vaultStatusLabel() {
@@ -263,69 +382,37 @@ PluginSettings {
             groups[id].push(root.oldTasks[i]);
         }
 
-        let ids = [];
-        let list = [];
-        for (let id in groups) {
-            ids.push(id);
-            list.push({
+        let entries = [];
+        for (let id in groups)
+            entries.push({
                 id: id,
-                path: root.pathOf(root.folderById(id))
+                path: root.pathOf(root.folderById(id)),
+                tasks: groups[id]
             });
-        }
 
         importStatus = "جاري الاستيراد...";
-        vault.readAll(list, function (map) {
-            let writes = [];
-            for (let i = 0; i < ids.length; i++) {
-                let rec = map[list[i].path];
-                if (!rec || rec.status === "unreadable") {
-                    importStatus = "مقدرتش أقرا " + list[i].path + "، مفيش حاجة اتغيرت";
+        // ممنوع نكتب قبل ما نتأكد إن مجلد الڤولت موجود
+        vault.checkDir(root.vaultPath(), function (code) {
+            if (code !== 0) {
+                importStatus = "مجلد الڤولت " + (code === 3 ? "مش موجود" : "مش قابل للكتابة") + "، مفيش حاجة اتكتبت";
+                return;
+            }
+            Store.importTasks(vault.io, entries, function (res) {
+                if (!res.ok) {
+                    if (res.error === "unreadable")
+                        importStatus = "مقدرتش أقرا " + res.path + "، مفيش حاجة اتغيرت";
+                    else if (res.error === "write")
+                        importStatus = "الكتابة فشلت في " + res.path + " — المهام القديمة زي ما هي";
+                    else if (res.error === "verify")
+                        importStatus = "لسه فيه " + (res.missing ? res.missing.length : 0) + " مهمة مش متأكد إنها اتكتبت — المهام القديمة زي ما هي";
+                    else
+                        importStatus = "القراءة فشلت، مفيش حاجة اتغيرت";
                     return;
                 }
-                let merged = Store.mergeText(rec.text, groups[ids[i]]);
-                if (merged !== rec.text)
-                    writes.push({
-                        id: ids[i],
-                        path: list[i].path,
-                        content: merged
-                    });
-            }
-
-            let at = 0;
-            function step() {
-                if (at >= writes.length) {
-                    verify();
-                    return;
-                }
-                let w = writes[at++];
-                vault.write(w.path, w.content, vault.canCreate(root.folderById(w.id)), function (code, out, err) {
-                    if (code !== 0) {
-                        importStatus = "الكتابة فشلت في " + w.path + ": " + (String(err || "").trim() || code) + " — المهام القديمة زي ما هي";
-                        return;
-                    }
-                    step();
-                });
-            }
-
-            function verify() {
-                vault.readAll(list, function (after) {
-                    let missing = [];
-                    for (let i = 0; i < ids.length; i++) {
-                        let rec = after[list[i].path];
-                        let text = rec && rec.status === "ok" ? rec.text : "";
-                        missing = missing.concat(Store.missingTexts(text, groups[ids[i]]));
-                    }
-                    if (missing.length > 0) {
-                        importStatus = "لسه فيه " + missing.length + " مهمة مش متأكد إنها اتكتبت (مثال: " + missing[0] + ") — المهام القديمة زي ما هي";
-                        return;
-                    }
-                    root.saveValue("tasksData", "[]");
-                    importStatus = "تم استيراد " + root.oldTasks.length + " مهمة للڤولت، والتخزين القديم اتفضى";
-                    root.oldTasks = [];
-                });
-            }
-
-            step();
+                root.saveValue("tasksData", "[]");
+                importStatus = "تم استيراد " + res.count + " مهمة للڤولت، والتخزين القديم اتفضى";
+                root.oldTasks = [];
+            });
         });
     }
 
@@ -467,15 +554,23 @@ PluginSettings {
                     spacing: Theme.spacingS
 
                     DTextField {
+                        id: nameField
                         width: parent.width - 32
                         text: modelData.name
                         placeholderText: "Folder name"
                         onEditingFinished: {
                             let typed = text.trim();
-                            if (typed === "" || typed === root.folders[index].name)
+                            if (typed === "" || typed === root.folders[index].name) {
                                 text = root.folders[index].name;
-                            else
-                                root.renameFolder(index, typed);
+                                return;
+                            }
+                            let field = nameField;
+                            root.renameFolder(index, typed, function (ok, msg) {
+                                if (!ok) {
+                                    field.text = root.folders[index].name;
+                                    folderStatus = msg;
+                                }
+                            });
                         }
                     }
 
@@ -542,6 +637,15 @@ PluginSettings {
                 }
             }
         }
+    }
+
+    StyledText {
+        width: parent.width
+        text: root.folderStatus
+        visible: text !== ""
+        font.pixelSize: Theme.fontSizeSmall
+        color: root.folderStatusColor()
+        wrapMode: Text.WordWrap
     }
 
     Row {

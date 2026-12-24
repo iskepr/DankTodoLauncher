@@ -27,7 +27,7 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
   * Folders and their extra symbols are managed from the plugin settings.
 * **Obsidian Vault**
   * Point the plugin at an Obsidian vault folder and every task lives in a plain markdown file Obsidian already reads as a task.
-  * Each folder maps to one file, with an optional path per folder (absolute, or relative to the vault).
+  * Each folder maps to one file, with an optional path per folder (relative to the vault, and it has to stay inside it).
   * Written as `- [ ] text` and `- [x] text ✅ 2026-12-25`, so Obsidian's own task list and the Tasks plugin both pick them up.
     <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_tasks.png?raw=true" width="400" alt="Tasks read from the vault" />
 * **Markdown Export**
@@ -46,8 +46,10 @@ The plugin can read and write your tasks inside an Obsidian vault instead of its
 * **File path per folder** — every routing folder has its own path field:
   * empty → `<vault>/<tasks subfolder>/<folder name>.md`
   * relative → resolved from the vault root, e.g. `Notes/todo.md`
-  * absolute (or `~/...`) → used as is
-* Each folder row shows the file it resolves to and whether that file is readable and writable. A missing file inside the vault is fine (it is created on the first task); a missing folder, or a file that cannot be read, shows an error and the plugin will not write over it.
+  * absolute (or `~/...`) → allowed as long as it still points inside the vault; anything outside is refused, so a `../` in the path cannot reach another file
+* Each folder row shows the file it resolves to and whether that file is readable and writable. A missing file inside the vault is fine (it is created on the first task); a missing folder, a file that cannot be read, or a path outside the vault shows an error and the plugin will not write over it.
+* Renaming a folder renames its file too (the rename is refused if the new name is taken, or if the new file already exists). Deleting a folder first moves its tasks into the default folder's file, confirms they are there, then archives the old file as `<file>.md.removed`.
+* Two folders can never point at the same file: a duplicate name or a duplicate resolved path is refused in the settings.
 
 ### File format
 
@@ -64,14 +66,25 @@ The plugin can read and write your tasks inside an Obsidian vault instead of its
 
 ### Safety
 
+* Nothing is written before the file has been read successfully. Adding a task while the first read is still running waits for it instead of writing over an empty snapshot.
 * Writes are atomic: the new content goes to `<file>.tmp` and is renamed over the file.
 * The first time the plugin edits a file it copies it to `<file>.bak` next to it, once.
-* If the vault path is missing or not writable, the launcher and the settings both show a clear error and nothing is written.
+* If the vault path is missing, not writable, or not searchable, the launcher and the settings both show a clear error and nothing is written — a missing vault is never created by a write.
 * A file that could not be read is never overwritten, so no task can be lost by a broken path.
+* A failed write is reported as an error and the task list goes back to what is on disk, so the launcher never shows a task that was not saved.
+* No file outside the vault is ever read or written, whatever the folder path says.
 
 ### Importing old tasks
 
-If you used the plugin before the vault, the settings page shows the old local tasks with an **استيراد للڤولت** button. It appends them to the folder files, re-reads every file to confirm they landed, and only then clears the old local storage.
+If you used the plugin before the vault, the settings page shows the old local tasks with an **استيراد للڤولت** button. It appends them to the folder files, re-reads every file to confirm they landed (duplicates included), and only then clears the old local storage. If the vault folder is missing, a file cannot be read, or a write fails halfway, it stops and keeps the old tasks.
+
+### Tests
+
+```bash
+node tests/vault.test.js
+```
+
+The tests run the same shell scripts and the same vault operations the plugin uses against a real vault folder: an existing file with a failing read, a `../` path, an import that fails halfway, a folder rename, a folder delete, and a write that cannot land.
 
 <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
 

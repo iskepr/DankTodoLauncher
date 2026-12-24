@@ -18,9 +18,15 @@ QtObject {
     property string vaultPath: ""
     property string vaultSubfolder: "Tasks"
     property bool vaultMode: false
+    property bool vaultReady: false
     property var vaultContents: ({})
     property var vaultErrors: ({})
+    property var pendingWrite: null
     property double lastRead: 0
+    // كل قراءة بتاخد رقم، ونتيجة القراءة القديمة مش بتكتب فوق الأحدث
+    property int readToken: 0
+    // أي كتابة بتبطل أي قراءة بدأت قبلها
+    property int writeSeq: 0
 
     property string clearDone: language === "en" ? "clear" : "مسح"
     property string clearAll: language === "en" ? "clear all" : "مسح الكل"
@@ -66,6 +72,9 @@ QtObject {
             "blockedWrite": "File is not readable, nothing was written: ",
             "vaultMissing": "Vault folder does not exist, check the path in the settings",
             "vaultNotWritable": "Vault folder is not writable, check the path in the settings",
+            "vaultNotReady": "The vault is still being read, nothing was written. Try again",
+            "outsideVault": "File path is outside the vault",
+            "writeDropped": "The vault did not answer, the task was not saved",
             "mdCurrent": "# Current Tasks\n\n",
             "mdCompleted": "\n# Completed Tasks\n"
         },
@@ -96,6 +105,9 @@ QtObject {
             "blockedWrite": "الملف مش مقروء، مفيش حاجة اتكتبت: ",
             "vaultMissing": "مجلد الڤولت مش موجود، راجع المسار في الإعدادات",
             "vaultNotWritable": "مجلد الڤولت مش قابل للكتابة، راجع المسار في الإعدادات",
+            "vaultNotReady": "الملف لسه بيتقرا، مفيش حاجة اتكتبت. جرّب تاني",
+            "outsideVault": "مسار الملف برّه الڤولت",
+            "writeDropped": "القراءة مخلصتش، المهمة ماحفظتش",
             "mdCurrent": "# المهام الحالية\n\n",
             "mdCompleted": "\n# المهام المكتملة\n"
         }
@@ -184,19 +196,46 @@ QtObject {
         root.itemsChanged();
     }
 
-    // بنقرا كل ملفات الفولدرات مرة واحدة
+    // حالة الكتابة: مفيش كتابة قبل قراءة ناجحة
+    function vaultState() {
+        return {
+            ready: root.vaultReady,
+            errors: root.vaultErrors,
+            contents: root.vaultContents
+        };
+    }
+
+    function firstVaultError() {
+        for (let id in root.vaultErrors)
+            return root.vaultErrors[id];
+        return "";
+    }
+
+    // بنقرا كل ملفات الفولدرات مرة واحدة، والكتابة مقفولة لحد ما تنجح
     function refreshVault() {
         syncVaultSettings();
         root.lastRead = Date.now();
         if (String(root.vaultPath || "").trim() === "") {
+            let hadError = root.vaultError !== "";
             root.vaultMode = false;
+            root.vaultReady = false;
             root.vaultContents = ({});
             root.vaultErrors = ({});
+            root.vaultError = "";
+            if (hadError)
+                root.itemsChanged();
             return;
         }
         root.vaultMode = true;
+        root.vaultReady = false;
+
+        root.readToken = root.readToken + 1;
+        let token = root.readToken;
+        let seq = root.writeSeq;
 
         vault.checkDir(root.vaultPath, function (code) {
+            if (token !== root.readToken)
+                return;
             if (code !== 0) {
                 root.vaultContents = ({});
                 root.vaultErrors = ({});
@@ -204,11 +243,11 @@ QtObject {
                 root.rebuildFromVault();
                 return;
             }
-            readFolders();
+            readFolders(token, seq);
         });
     }
 
-    function readFolders() {
+    function readFolders(token, seq) {
         let list = [];
         for (let i = 0; i < root.folders.length; i++)
             list.push({
@@ -216,11 +255,29 @@ QtObject {
                 path: vault.pathFor(root.folders[i])
             });
 
-        vault.readAll(list, function (map) {
+        vault.readAll(list, function (map, code) {
+            if (token !== root.readToken)
+                return;
+            if (code !== 0 || !map) {
+                // القراءة نفسها فشلت: بنسيب اللي في الذاكرة زي ما هو
+                root.vaultReady = false;
+                root.vaultError = root.t("readFailed");
+                root.itemsChanged();
+                return;
+            }
+            if (seq !== root.writeSeq) {
+                // اتكتب في الڤولت والقراءة دي بدأت قبل الكتابة، فبنقرا تاني
+                root.refreshVault();
+                return;
+            }
             let contents = ({});
             let errors = ({});
             for (let i = 0; i < list.length; i++) {
                 let rec = map[list[i].path];
+                if (!vault.canCreatePath(list[i].path)) {
+                    errors[list[i].id] = root.t("outsideVault") + " · " + root.folderById(list[i].id).name;
+                    continue;
+                }
                 if (!rec || rec.status === "unreadable") {
                     // مش بنكتب فوق ملف مش مقروء، عشان مفيش مهمة تضيع
                     errors[list[i].id] = root.t("readFailed") + " · " + root.folderById(list[i].id).name;
@@ -230,43 +287,82 @@ QtObject {
             }
             root.vaultContents = contents;
             root.vaultErrors = errors;
-            root.vaultError = "";
-            for (let id in errors) {
-                root.vaultError = errors[id];
-                break;
-            }
+            root.vaultReady = true;
+            root.vaultError = root.firstVaultError();
             root.rebuildFromVault();
+            root.flushPendingWrite();
         });
     }
 
-    function vaultWrite(folderId, content) {
-        let folder = root.folderById(folderId);
-        if (root.vaultErrors[folderId]) {
-            root.vaultError = root.t("blockedWrite") + folder.name;
+    function flushPendingWrite() {
+        let pending = root.pendingWrite;
+        if (!pending)
+            return;
+        root.pendingWrite = null;
+        if (Date.now() - pending.at > 15000) {
+            root.vaultError = root.t("writeDropped");
             root.itemsChanged();
             return;
         }
+        root.vaultWrite(pending.folder, pending.change);
+    }
+
+    // change(text) بترجع النص الجديد، أو null لو المهمة اتغيّرت من برّه
+    function vaultWrite(folderId, change) {
+        let folder = root.folderById(folderId);
+        let gate = Store.writeGate(root.vaultState(), folderId);
+        if (gate === "notReady") {
+            // لسه بنقرا: بنستنى القراءة وننفّذ نفس التغيير بعدها
+            if (root.pendingWrite === null)
+                root.pendingWrite = {
+                    folder: folderId,
+                    change: change,
+                    at: Date.now()
+                };
+            root.refreshVault();
+            return;
+        }
+        if (gate !== "") {
+            root.vaultError = gate === "unreadable" ? root.t("blockedWrite") + folder.name : root.t("vaultNotReady");
+            root.itemsChanged();
+            return;
+        }
+
+        let previous = root.vaultContents[folderId];
+        let content = change(previous);
+        if (content === null || content === undefined) {
+            root.vaultError = root.t("staleTask");
+            root.refreshVault();
+            return;
+        }
+
+        root.writeSeq = root.writeSeq + 1;
         root.vaultContents[folderId] = content;
         root.rebuildFromVault();
 
         let path = vault.pathFor(folder);
         vault.write(path, content, vault.canCreate(folder), function (code, out, err) {
             if (code !== 0) {
-                // التغيير فضل في الذاكرة، فمفيش مهمة ضاعت، والخطأ باين
+                // نرجّع اللي كان في الذاكرة، عشان الشاشة متبقاش بتقول اتكتب وهو مكتوبش
+                root.vaultContents[folderId] = previous;
+                root.rebuildFromVault();
                 root.vaultError = root.t("writeFailed") + (String(err || "").trim() || code);
                 root.itemsChanged();
                 return;
             }
-            root.vaultError = "";
-            vault.readAll([{ id: folderId, path: path }], function (map) {
+            root.vaultError = root.firstVaultError();
+            vault.readAll([{
+                id: folderId,
+                path: path
+            }], function (map, rcode) {
+                if (rcode !== 0 || !map)
+                    return;
                 let rec = map[path];
                 if (!rec || rec.status !== "ok")
                     return;
-                if (rec.text !== content) {
-                    // اتعدّل من برّه في نفس اللحظة، فالملف هو الحقيقة
-                    root.vaultContents[folderId] = rec.text;
-                    root.rebuildFromVault();
-                }
+                // الملف هو الحقيقة بعد الكتابة
+                root.vaultContents[folderId] = rec.text;
+                root.rebuildFromVault();
             });
         });
     }
@@ -285,7 +381,9 @@ QtObject {
             }
             if (drop.length === 0)
                 continue;
-            root.vaultWrite(id, Store.removeIndexes(content, drop));
+            root.vaultWrite(id, function (text) {
+                return Store.removeIndexes(text, drop);
+            });
         }
     }
 
@@ -524,7 +622,9 @@ QtObject {
             root.notice = routed.status === "unknown" || routed.status === "ambiguous" ? root.routeComment(routed) : "";
 
             if (root.vaultMode) {
-                root.vaultWrite(target, Store.appendTask(root.vaultContents[target] || "", taskText, false));
+                root.vaultWrite(target, function (text) {
+                    return Store.appendTask(text === undefined ? "" : text, taskText, false);
+                });
                 return;
             }
 
@@ -544,14 +644,11 @@ QtObject {
                     root.refreshVault();
                     return;
                 }
-                let content = root.vaultContents[task.folder] || "";
-                let next = Store.toggleAt(content, task.index, task.text, Store.today());
-                if (next === null) {
-                    root.vaultError = root.t("staleTask");
-                    root.refreshVault();
-                    return;
-                }
-                root.vaultWrite(task.folder, next);
+                let at = task.index;
+                let expected = task.text;
+                root.vaultWrite(task.folder, function (content) {
+                    return Store.toggleAt(content === undefined ? "" : content, at, expected, Store.today());
+                });
                 return;
             }
 
