@@ -84,7 +84,7 @@ If you used the plugin before the vault, the settings page shows the old local t
 node tests/vault.test.js
 ```
 
-The tests run the same shell scripts and the same vault operations the plugin uses against a real vault folder: an existing file with a failing read, a `../` path, an import that fails halfway, a folder rename, a folder delete, and a write that cannot land.
+The tests run the same shell scripts and the same vault operations the plugin uses against a real vault folder: an existing file with a failing read, a `../` path, an import that fails halfway, a folder rename, a folder delete, a write that cannot land, and a directory sitting where a task file should be. Every test deletes its own temporary vault, and the whole run uses one temporary folder that is removed at the end.
 
 <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
 

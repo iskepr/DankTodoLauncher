@@ -21,7 +21,48 @@ vm.runInContext(
 let passed = 0;
 const failures = [];
 
+// كل الڤولتات المؤقتة جوّه مجلد واحد، وبيتشال في الآخر
+const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), 'dtl-vault-'));
+let roots = [];
+
+function tmpRoot() {
+    const dir = fs.mkdtempSync(path.join(SANDBOX, 'case-'));
+    roots.push(dir);
+    return dir;
+}
+
+// بنرجّع الصلاحيات عشان المسح يعدّي، وبعدها بنشيل الشجرة
+function removeTree(dir) {
+    try {
+        fs.chmodSync(dir, 0o755);
+        for (const name of fs.readdirSync(dir)) {
+            const item = path.join(dir, name);
+            try {
+                if (fs.lstatSync(item).isDirectory())
+                    removeTree(item);
+                else
+                    fs.chmodSync(item, 0o644);
+            } catch (error) {}
+        }
+    } catch (error) {}
+    try {
+        fs.rmSync(dir, { recursive: true, force: true });
+    } catch (error) {}
+}
+
+function cleanRoots() {
+    for (const dir of roots)
+        removeTree(dir);
+    roots = [];
+}
+
+process.on('exit', function () {
+    cleanRoots();
+    removeTree(SANDBOX);
+});
+
 function check(name, fn) {
+    roots = [];
     try {
         fn();
         passed++;
@@ -29,6 +70,8 @@ function check(name, fn) {
     } catch (error) {
         failures.push({ name: name, error: error });
         process.stdout.write('FAIL ' + name + '\n     ' + error.message + '\n');
+    } finally {
+        cleanRoots();
     }
 }
 
@@ -44,9 +87,6 @@ function ok(condition, label) {
         throw new Error(label || 'expected true');
 }
 
-function tmpRoot() {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'dtl-vault-'));
-}
 
 function write(file, text) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -371,6 +411,34 @@ check('rename: مفيش كتابة فوق ملف موجود', function () {
     eq(read(to), '- [ ] مذاكرة\n');
 });
 
+check('rename: مجلد مكان الملف مبيتنقلش ومبيتلمسش', function () {
+    const root = tmpRoot();
+    const io = makeIo(root);
+    const from = path.join(root, 'Tasks', 'حضور.md');
+    const to = path.join(root, 'Tasks', 'مذاكرة.md');
+    write(path.join(from, 'inner.md'), '- [ ] جوه المجلد\n');
+
+    let code = null;
+    io.rename(from, to, function (c) { code = c; });
+    eq(code, 4, 'المصدر مش ملف عادي');
+    eq(fs.statSync(from).isDirectory(), true, 'المجلد زي ما هو');
+    eq(exists(to), false, 'مفيش حاجة اتنقلت');
+    eq(read(path.join(from, 'inner.md')), '- [ ] جوه المجلد\n');
+});
+
+check('retire: مجلد مكان الملف مبيتأرشفش', function () {
+    const root = tmpRoot();
+    const io = makeIo(root);
+    const file = path.join(root, 'Tasks', 'حضور.md');
+    write(path.join(file, 'inner.md'), '- [ ] جوه المجلد\n');
+
+    let code = null;
+    io.retire(file, function (c) { code = c; });
+    eq(code, 4, 'المصدر مش ملف عادي');
+    eq(fs.statSync(file).isDirectory(), true, 'المجلد زي ما هو');
+    eq(exists(file + '.removed'), false);
+});
+
 check('rename: ملف مش موجود = مفيش خطأ', function () {
     const root = tmpRoot();
     const io = makeIo(root);
@@ -445,6 +513,15 @@ check('removeAt: بيمسح السطر الصح', function () {
 
 check('removeIndexes: مسح أكتر من سطر', function () {
     eq(Store.removeIndexes('- [ ] أ\n- [ ] ب\n- [ ] ج\n', [0, 2]), '- [ ] ب\n');
+});
+
+// ---------- النضافة ----------
+
+check('sandbox: كل تست بينضف مجلده المؤقت', function () {
+    eq(fs.readdirSync(SANDBOX).length, 0, 'مفيش مجلدات فاضلة من التستات اللي فاتت');
+    const dir = tmpRoot();
+    write(path.join(dir, 'Tasks', 'x.md'), '- [ ] a\n');
+    ok(fs.existsSync(dir), 'المجلد المؤقت اتعمل');
 });
 
 // ---------- النتيجة ----------

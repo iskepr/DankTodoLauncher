@@ -13,11 +13,11 @@ var DIR_SCRIPT = '[ -d "$1" ] || exit 3; [ -w "$1" ] || exit 4; [ -x "$1" ] || e
 // كتابة ذرية: نسخة احتياطية أول مرة، وبعدين tmp + rename
 var WRITE_SCRIPT = 'p=$1; b64=$2; mk=$3; d=$(dirname -- "$p"); if [ ! -d "$d" ]; then [ "$mk" = "1" ] || { echo "المجلد مش موجود: $d" >&2; exit 3; }; mkdir -p -- "$d" 2>&1 || { echo "مقدرتش أعمل المجلد: $d" >&2; exit 3; }; fi; [ -w "$d" ] || { echo "المجلد مش قابل للكتابة: $d" >&2; exit 3; }; if [ -e "$p" ]; then [ -f "$p" ] || { echo "مش ملف عادي: $p" >&2; exit 4; }; [ -w "$p" ] || { echo "الملف مش قابل للكتابة: $p" >&2; exit 4; }; [ -e "$p.bak" ] || cp -- "$p" "$p.bak" 2>&1 || { echo "النسخة الاحتياطية فشلت: $p.bak" >&2; exit 5; }; fi; printf "%s" "$b64" | base64 -d > "$p.tmp" 2>&1 || { rm -f -- "$p.tmp"; echo "الكتابة فشلت: $p" >&2; exit 4; }; mv -f -- "$p.tmp" "$p" 2>&1 || { rm -f -- "$p.tmp"; echo "النقل فشل: $p" >&2; exit 4; }'
 
-// نقل ملف (تغيير اسم الفولدر): ممنوع نكتب فوق ملف موجود
-var RENAME_SCRIPT = 's=$1; d=$2; [ -e "$s" ] || exit 0; [ -e "$d" ] && exit 6; mv -f -- "$s" "$d" 2>&1 || exit 5; [ -e "$d" ] || exit 7; exit 0'
+// نقل ملف (تغيير اسم الفولدر): المصدر ملف عادي بس، وممنوع نكتب فوق ملف موجود
+var RENAME_SCRIPT = 's=$1; d=$2; [ -e "$s" ] || exit 0; [ -f "$s" ] || exit 4; [ -e "$d" ] && exit 6; mv -f -- "$s" "$d" 2>&1 || exit 5; [ -e "$d" ] || exit 7; exit 0'
 
-// أرشفة ملف فولدر اتشال بعد ما مهامه اتنقلت
-var RETIRE_SCRIPT = 'p=$1; t=$p.removed; [ -e "$p" ] || exit 0; [ -e "$t" ] && exit 8; mv -f -- "$p" "$t" 2>&1 || exit 5; [ -e "$t" ] || exit 7; exit 0'
+// أرشفة ملف فولدر اتشال بعد ما مهامه اتنقلت: المصدر ملف عادي بس
+var RETIRE_SCRIPT = 'p=$1; t=$p.removed; [ -e "$p" ] || exit 0; [ -f "$p" ] || exit 4; [ -e "$t" ] && exit 8; mv -f -- "$p" "$t" 2>&1 || exit 5; [ -e "$t" ] || exit 7; exit 0'
 
 var TASK = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/
 var DONE_DATE = /(?:\s*✅\s*(\d{4}-\d{2}-\d{2}))\s*$/

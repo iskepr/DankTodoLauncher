@@ -155,7 +155,7 @@ PluginSettings {
         }
         vault.rename(from, to, function (code) {
             if (code !== 0) {
-                folderStatus = code === 6 ? "فيه ملف بنفس الاسم في الڤولت، الاسم ماتغيّرش" : "نقل الملف فشل، الاسم ماتغيّرش";
+                folderStatus = code === 6 ? "فيه ملف بنفس الاسم في الڤولت، الاسم ماتغيّرش" : (code === 4 ? "مكان ملف الفولدر فيه مجلد مش ملف، الاسم ماتغيّرش" : "نقل الملف فشل، الاسم ماتغيّرش");
                 if (done)
                     done(false, folderStatus);
                 return;
