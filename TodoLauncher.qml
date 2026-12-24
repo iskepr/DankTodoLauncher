@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Services
+import "FolderRouter.js" as Router
 
 QtObject {
     id: root
@@ -18,6 +19,9 @@ QtObject {
     property string exportTasks: language === "en" ? "export" : "تصدير"
 
     property var tasksList: []
+    property var folders: []
+
+    property string notice: ""
 
     signal itemsChanged
 
@@ -35,6 +39,13 @@ QtObject {
             "noTasks": "No tasks pending.",
             "noTasksComment": "Type something to add a task",
             "oldDate": "Old date",
+            "generalFolder": "General",
+            "inFolder": "Folder: ",
+            "unknownSuffix": "Unknown folder \"%1\", saved in \"%2\"",
+            "ambiguousSuffix": "\"%1\" matches more than one folder (%2), saved in \"%3\"",
+            "folderTaskOne": "1 task",
+            "folderTaskMany": "%1 tasks",
+            "noticeHint": "Write the task name again with a known folder suffix",
             "mdCurrent": "# Current Tasks\n\n",
             "mdCompleted": "\n# Completed Tasks\n"
         },
@@ -51,6 +62,13 @@ QtObject {
             "noTasks": "مفيش تاسكات وراك.",
             "noTasksComment": "اكتب حاجة تضيف مهام",
             "oldDate": "تاريخ قديم",
+            "generalFolder": "عام",
+            "inFolder": "الفولدر: ",
+            "unknownSuffix": "لاحقة غير معروفة \"%1\"، اتحفظت في \"%2\"",
+            "ambiguousSuffix": "\"%1\" بتطابق أكتر من فولدر (%2)، اتحفظت في \"%3\"",
+            "folderTaskOne": "مهمة واحدة",
+            "folderTaskMany": "%1 مهمة",
+            "noticeHint": "اكتب اسم المهمة تاني بلاحقة معروفة",
             "mdCurrent": "# المهام الحالية\n\n",
             "mdCompleted": "\n# المهام المكتملة\n"
         }
@@ -59,6 +77,13 @@ QtObject {
     function t(key) {
         let lang = i18n[root.language] ? root.language : "en";
         return i18n[lang][key] || key;
+    }
+
+    function fmt(template, values) {
+        let out = template;
+        for (let i = 0; i < values.length; i++)
+            out = out.replace("%" + (i + 1), values[i]);
+        return out;
     }
 
     Component.onCompleted: loadSettings()
@@ -75,6 +100,7 @@ QtObject {
         trigger = pluginService.loadPluginData(root.pluginName, "trigger", root.trigger);
         exportPath = pluginService.loadPluginData(root.pluginName, "exportPath", root.exportPath);
         language = pluginService.loadPluginData(root.pluginName, "language", "en");
+        folders = Router.foldersFrom(pluginService.loadPluginData(root.pluginName, "folders", []));
 
         let savedData = pluginService.loadPluginData(root.pluginName, "tasksData", "[]");
         try {
@@ -94,16 +120,56 @@ QtObject {
         root.itemsChanged();
     }
 
+    function folderName(folderId) {
+        for (let i = 0; i < folders.length; i++) {
+            if (folders[i].id === folderId)
+                return folders[i].name;
+        }
+        return root.t("generalFolder");
+    }
+
+    function folderOf(task) {
+        let id = task && task.folder ? task.folder : Router.GENERAL_ID;
+        for (let i = 0; i < folders.length; i++) {
+            if (folders[i].id === id)
+                return id;
+        }
+        return Router.GENERAL_ID;
+    }
+
+    function routeComment(routed) {
+        let target = root.folderName(routed.folderId);
+        if (routed.status === "unknown")
+            return root.fmt(root.t("unknownSuffix"), [routed.suffix, target]);
+        if (routed.status === "ambiguous")
+            return root.fmt(root.t("ambiguousSuffix"), [routed.suffix, routed.candidates.join(" / "), target]);
+        return root.t("inFolder") + target;
+    }
+
+    function matchesQuery(task, folderName, query) {
+        if (query === "")
+            return true;
+        let q = Router.normalize(query);
+        return Router.normalize(task.text).indexOf(q) !== -1 || Router.normalize(folderName).indexOf(q) !== -1;
+    }
+
+    function folderCountLabel(count) {
+        return count === 1 ? root.t("folderTaskOne") : root.fmt(root.t("folderTaskMany"), [count]);
+    }
+
     function getItems(query) {
         query = query.trim();
         const items = [];
+        const isCommand = query === root.clearDone || query === root.clearAll || query === root.exportTasks;
+        let routed = null;
 
-        if (query !== "" && query !== root.clearDone && query !== root.clearAll && query !== root.exportTasks) {
+        if (query !== "" && !isCommand) {
+            routed = Router.route(query, root.folders);
             items.push({
-                name: root.t("addTask") + query,
-                icon: "material:add_task",
-                comment: root.t("addComment"),
-                action: "add:" + query,
+                name: root.t("addTask") + routed.text,
+                icon: routed.status === "match" ? "material:create_new_folder" : "material:add_task",
+                comment: root.routeComment(routed),
+                action: "add:" + JSON.stringify(routed),
                 categories: ["Todo"],
                 _preScored: 100000
             });
@@ -142,10 +208,58 @@ QtObject {
             });
         }
 
-        let uncompleted = tasksList.filter(function (t) {
-            return !t.done;
-        });
-        let completed = tasksList.filter(function (t) {
+        if (root.notice !== "" && query === "") {
+            items.push({
+                name: root.notice,
+                icon: "material:warning",
+                comment: root.t("noticeHint"),
+                action: "noop",
+                categories: ["Todo"],
+                _preScored: 95000
+            });
+        }
+
+        const matched = routed !== null && routed.status === "match";
+        const searchText = matched ? routed.text : query;
+        const folderFilter = matched ? routed.folderId : "";
+
+        let score = 90000;
+        for (let f = 0; f < root.folders.length; f++) {
+            let folder = root.folders[f];
+            if (folderFilter !== "" && folder.id !== folderFilter)
+                continue;
+            let pending = [];
+            for (let i = 0; i < root.tasksList.length; i++) {
+                let task = root.tasksList[i];
+                if (task.done || root.folderOf(task) !== folder.id || !root.matchesQuery(task, folder.name, searchText))
+                    continue;
+                pending.push(task);
+            }
+            if (pending.length === 0)
+                continue;
+
+            items.push({
+                name: folder.name,
+                icon: "material:folder",
+                comment: root.folderCountLabel(pending.length),
+                action: "noop",
+                categories: ["Todo"],
+                _preScored: score--
+            });
+
+            for (let p = 0; p < pending.length; p++) {
+                items.push({
+                    name: pending[p].text,
+                    icon: "material:radio_button_unchecked",
+                    comment: root.t("pressComplete"),
+                    action: "toggle:" + pending[p].id,
+                    categories: ["Todo"],
+                    _preScored: score--
+                });
+            }
+        }
+
+        let completed = root.tasksList.filter(function (t) {
             return t.done;
         });
 
@@ -155,33 +269,20 @@ QtObject {
             return dB.localeCompare(dA);
         });
 
-        let uncompScore = 90000;
-        for (let i = 0; i < uncompleted.length; i++) {
-            let t = uncompleted[i];
-            if (query !== "" && query !== root.clearDone && query !== root.clearAll && query !== root.exportTasks && t.text.indexOf(query) === -1)
-                continue;
-
-            items.push({
-                name: t.text,
-                icon: "material:radio_button_unchecked",
-                comment: root.t("pressComplete"),
-                action: "toggle:" + t.id,
-                categories: ["Todo"],
-                _preScored: uncompScore--
-            });
-        }
-
         let compScore = 80000;
         for (let i = 0; i < completed.length; i++) {
-            let t = completed[i];
-            if (query !== "" && query !== root.clearDone && query !== root.clearAll && query !== root.exportTasks && t.text.indexOf(query) === -1)
+            let task = completed[i];
+            let folderLabel = root.folderName(root.folderOf(task));
+            if (folderFilter !== "" && root.folderOf(task) !== folderFilter)
+                continue;
+            if (!root.matchesQuery(task, folderLabel, searchText))
                 continue;
 
             items.push({
-                name: t.text,
+                name: task.text,
                 icon: "material:check_circle",
-                comment: root.t("pressRestore"),
-                action: "toggle:" + t.id,
+                comment: folderLabel + " · " + root.t("pressRestore"),
+                action: "toggle:" + task.id,
                 categories: ["Todo"],
                 _preScored: compScore--
             });
@@ -210,12 +311,27 @@ QtObject {
         const payload = parts.slice(1).join(":");
 
         if (actionType === "add") {
+            let routed = {
+                text: payload,
+                folderId: Router.GENERAL_ID,
+                status: "none",
+                suffix: "",
+                candidates: []
+            };
+            try {
+                let parsed = JSON.parse(payload);
+                if (parsed && typeof parsed.text === "string")
+                    routed = parsed;
+            } catch (e) {}
+
             tasksList.push({
                 id: Date.now().toString(),
-                text: payload,
+                text: routed.text,
+                folder: root.folderOf({ folder: routed.folderId }),
                 done: false,
                 completionDate: null
             });
+            root.notice = routed.status === "unknown" || routed.status === "ambiguous" ? root.routeComment(routed) : "";
             saveTasks();
         } else if (actionType === "toggle") {
             for (let i = 0; i < tasksList.length; i++) {
@@ -243,6 +359,7 @@ QtObject {
             saveTasks();
         } else if (actionType === "clearAll") {
             tasksList = [];
+            root.notice = "";
             saveTasks();
         } else if (actionType === "exportData") {
             let md = "";
@@ -252,8 +369,18 @@ QtObject {
 
             if (uncompleted.length > 0) {
                 md += root.t("mdCurrent");
-                for (let i = 0; i < uncompleted.length; i++) {
-                    md += "- [ ] " + uncompleted[i].text + "\n";
+                for (let f = 0; f < root.folders.length; f++) {
+                    let folder = root.folders[f];
+                    let inFolder = uncompleted.filter(function (t) {
+                        return root.folderOf(t) === folder.id;
+                    });
+                    if (inFolder.length === 0)
+                        continue;
+                    md += "## " + folder.name + "\n";
+                    for (let i = 0; i < inFolder.length; i++) {
+                        md += "- [ ] " + inFolder[i].text + "\n";
+                    }
+                    md += "\n";
                 }
             }
 
