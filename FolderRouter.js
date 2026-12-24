@@ -70,6 +70,17 @@ function foldersFrom(value) {
     return out
 }
 
+// فولدر المهمة: فولدرها لو لسه موجود، وإلا العام (فولدر اتشال)
+function folderIdOf(folderId, folders) {
+    var id = folderId === undefined || folderId === null || folderId === "" ? GENERAL_ID : String(folderId)
+    var list = folders && typeof folders.length === "number" ? folders : []
+    for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].id) === id)
+            return id
+    }
+    return GENERAL_ID
+}
+
 function isDash(char) {
     return DASHES.indexOf(char) !== -1
 }

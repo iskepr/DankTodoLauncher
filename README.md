@@ -29,16 +29,16 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
   * Point the plugin at an Obsidian vault folder and every task lives in a plain markdown file Obsidian already reads as a task.
   * Each folder maps to one file, with an optional path per folder (relative to the vault, and it has to stay inside it).
   * Written as `- [ ] text` and `- [x] text ✅ 2026-12-25`, so Obsidian's own task list and the Tasks plugin both pick them up.
-    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_tasks.png?raw=true" width="400" alt="Tasks read from the vault" />
+    <br><img src="screenshots/vault_tasks.png?raw=true" width="400" alt="Tasks read from the vault" />
 * **Markdown Export**
   * Export your current and completed tasks into a beautifully structured `.md` file with completion dates.
     <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/main/screenshots/export.png?raw=true" width="400" alt="Exporting Tasks" />
 * **Bar Widget**
   * The same plugin also lives in the top bar: a pill that shows the next pending task, or a short "No tasks" text.
   * Clicking the pill opens the launcher straight on the task list.
-  * It refreshes every 5 seconds, so tasks added, completed or edited from the bar or from Obsidian show up on their own.
-    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_pill.png?raw=true" width="620" alt="Next task in the bar" />
-    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_click.png?raw=true" width="400" alt="The task list the pill opens" />
+  * In vault mode it re-reads the task files every 5 seconds while the pill is visible, so tasks added, completed or edited from the launcher or from Obsidian show up on their own.
+    <br><img src="screenshots/bar_pill.png?raw=true" width="620" alt="Next task in the bar" />
+    <br><img src="screenshots/bar_click.png?raw=true" width="400" alt="The task list the pill opens" />
 
 
 ## Obsidian Vault
@@ -87,12 +87,14 @@ If you used the plugin before the vault, the settings page shows the old local t
 ### Tests
 
 ```bash
-node tests/vault.test.js
+sh tests/run.sh
 ```
+
+That runs both suites: `node tests/vault.test.js` for the vault files, and `node tests/bar.test.js` for the bar pill (which task comes next, the folder fallback, and the text cut).
 
 The tests run the same shell scripts and the same vault operations the plugin uses against a real vault folder: an existing file with a failing read, a `../` path, an import that fails halfway, a folder rename, a folder delete, a write that cannot land, and a directory sitting where a task file should be. Every test deletes its own temporary vault, and the whole run uses one temporary folder that is removed at the end.
 
-<br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
+<br><img src="screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
 
 ## Bar Widget
 

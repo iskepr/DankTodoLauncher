@@ -515,6 +515,17 @@ check('removeIndexes: مسح أكتر من سطر', function () {
     eq(Store.removeIndexes('- [ ] أ\n- [ ] ب\n- [ ] ج\n', [0, 2]), '- [ ] ب\n');
 });
 
+// ---------- المهمة اللي بتتحسب ----------
+
+check('isPending: المفتوحة اللي عندها نص بس', function () {
+    ok(Store.isPending({ text: 'أ', done: false }), 'المفتوحة مهمة');
+    ok(!Store.isPending({ text: 'أ', done: true }), 'المكتملة مش في القايمة');
+    ok(!Store.isPending({ text: '', done: false }), 'الفاضية مش مهمة');
+    ok(!Store.isPending({ text: '   ', done: false }), 'المسافات مش مهمة');
+    ok(!Store.isPending({ done: false }), 'من غير نص');
+    ok(!Store.isPending(null), 'null');
+});
+
 // ---------- النضافة ----------
 
 check('sandbox: كل تست بينضف مجلده المؤقت', function () {

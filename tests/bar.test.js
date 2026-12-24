@@ -14,6 +14,13 @@ vm.runInContext(
     Bar
 );
 
+const Router = {};
+vm.createContext(Router);
+vm.runInContext(
+    fs.readFileSync(path.join(__dirname, '..', 'FolderRouter.js'), 'utf8').replace(/^\.pragma library\s*/, ''),
+    Router
+);
+
 let passed = 0;
 const failures = [];
 
@@ -90,9 +97,36 @@ check('pick: مفيش مهام خالص', function () {
     eq(got.count, 0);
 });
 
+check('pick: مهمة أولى فاضية بتفضل هي الأولى', function () {
+    const got = Bar.pick([{ id: 'general', name: 'عام', tasks: [{ text: '', done: false }, { text: 'تانية', done: false }] }], '');
+    eq(got.text, '');
+    eq(got.folderId, 'general');
+    eq(got.count, 2);
+});
+
 check('pick: مدخلات بايظة متكسرش', function () {
     eq(Bar.pick(null, '').text, '');
     eq(Bar.pick([null, { id: 'general', name: 'عام' }], '').text, '');
+});
+
+// ---------- فولدر المهمة ----------
+
+const knownFolders = Router.foldersFrom([{ id: 'study', name: 'مذاكرة' }]);
+
+check('folderIdOf: الفولدر الموجود زي ما هو', function () {
+    eq(Router.folderIdOf('study', knownFolders), 'study');
+    eq(Router.folderIdOf('general', knownFolders), 'general');
+});
+
+check('folderIdOf: فولدر اتشال بيروح للعام', function () {
+    eq(Router.folderIdOf('gone', knownFolders), 'general');
+});
+
+check('folderIdOf: مفيش فولدر أو مفيش لستة = العام', function () {
+    eq(Router.folderIdOf('', knownFolders), 'general');
+    eq(Router.folderIdOf(null, knownFolders), 'general');
+    eq(Router.folderIdOf(undefined, knownFolders), 'general');
+    eq(Router.folderIdOf('study', null), 'general');
 });
 
 // ---------- القص ----------
@@ -114,6 +148,27 @@ check('shorten: مسافات في الآخر بتتشال قبل النقط', fu
 check('shorten: الإيموجي مش بيتقطع نصين', function () {
     const got = Bar.shorten('😀😀😀😀😀', 3);
     eq(got, '😀😀…');
+});
+
+check('shorten: إيموجي مركّب (ZWJ) حرف واحد ومش بيتقطع', function () {
+    eq(Bar.units('👨‍👩‍👧‍👦'), 1);
+    eq(Bar.shorten('👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦', 2), '👨‍👩‍👧‍👦…');
+});
+
+check('shorten: علامة على الحرف مش بتتقص لوحدها', function () {
+    eq(Bar.units('e\u0301'), 1);
+    eq(Bar.shorten('e\u0301e\u0301e\u0301', 2), 'e\u0301…');
+    eq(Bar.shorten('e\u0301e\u0301e\u0301e\u0301', 3), 'e\u0301e\u0301…');
+});
+
+check('shorten: العلم (إيموجيين إقليميين) حرف واحد', function () {
+    eq(Bar.units('🇪🇬'), 1);
+    eq(Bar.shorten('🇪🇬🇪🇬🇪🇬', 2), '🇪🇬…');
+});
+
+check('shorten: لون البشرة جزء من الحرف', function () {
+    eq(Bar.units('👍🏽'), 1);
+    eq(Bar.shorten('👍🏽👍🏽👍🏽', 2), '👍🏽…');
 });
 
 check('shorten: قيمة مش رقم أو صفر بترجع النص كامل', function () {

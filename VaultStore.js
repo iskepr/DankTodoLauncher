@@ -120,6 +120,11 @@ function parse(text, folderId) {
     return out
 }
 
+// المهمة اللي بتتحسب في القايمة: مش مكتملة وعندها نص
+function isPending(task) {
+    return !!task && !task.done && str(task.text).trim() !== ""
+}
+
 function taskLine(text, done, date) {
     var body = str(text).trim()
     return "- [" + (done ? "x" : " ") + "] " + body + (done && date ? " ✅ " + date : "")

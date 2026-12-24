@@ -397,13 +397,9 @@ QtObject {
         return root.t("generalFolder");
     }
 
+    // نفس قاعدة البار: فولدر اتشال بيرجع للعام
     function folderOf(task) {
-        let id = task && task.folder ? task.folder : Router.GENERAL_ID;
-        for (let i = 0; i < folders.length; i++) {
-            if (folders[i].id === id)
-                return id;
-        }
-        return Router.GENERAL_ID;
+        return Router.folderIdOf(task ? task.folder : "", root.folders);
     }
 
     function taskById(id) {
@@ -522,7 +518,7 @@ QtObject {
             let pending = [];
             for (let i = 0; i < root.tasksList.length; i++) {
                 let task = root.tasksList[i];
-                if (task.done || root.folderOf(task) !== folder.id || !root.matchesQuery(task, folder.name, searchText))
+                if (!Store.isPending(task) || root.folderOf(task) !== folder.id || !root.matchesQuery(task, folder.name, searchText))
                     continue;
                 pending.push(task);
             }

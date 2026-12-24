@@ -148,15 +148,24 @@ PluginComponent {
         });
     }
 
+    // نفس قاعدة اللانشر: فولدر اتشال بيرجع للعام
     function tasksOf(list, folderId) {
         var out = [];
         for (var i = 0; i < list.length; i++) {
             var task = list[i];
-            if (!task)
+            if (!task || Router.folderIdOf(task.folder, root.folders) !== folderId)
                 continue;
-            var folder = task.folder === undefined || task.folder === null || task.folder === "" ? Router.GENERAL_ID : String(task.folder);
-            if (folder === folderId)
-                out.push(task);
+            out.push(task);
+        }
+        return out;
+    }
+
+    // نفس قاعدة اللانشر: مهمة فاضية أو مكتملة مش مهمة
+    function pendingOf(tasks) {
+        var out = [];
+        for (var i = 0; i < tasks.length; i++) {
+            if (Store.isPending(tasks[i]))
+                out.push(tasks[i]);
         }
         return out;
     }
@@ -169,7 +178,7 @@ PluginComponent {
             lists.push({
                 id: folder.id,
                 name: folder.name,
-                tasks: tasks
+                tasks: root.pendingOf(tasks)
             });
         }
         var picked = Bar.pick(lists, root.barFolder);
@@ -195,12 +204,8 @@ PluginComponent {
                 root.popoutService.openDankLauncherV2WithQuery(query);
                 return;
             }
-            if (typeof root.popoutService.toggleDankLauncherV2 === "function") {
-                root.popoutService.toggleDankLauncherV2();
-                return;
-            }
         }
-        // نفس اللي الـIPC بيعمله، لو الـpopoutService مش متاح
+        // مسار الـIPC بياخد نفس الاستعلام، فاللانشر بيفتح على القائمة مش على شاشة فاضية
         Quickshell.execDetached(["dms", "ipc", "call", "launcher", "toggleQuery", query]);
     }
 
