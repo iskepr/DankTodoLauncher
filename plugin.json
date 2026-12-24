@@ -1,16 +1,19 @@
 {
   "id": "todoLauncher",
   "name": "Todo",
-  "description": "A simple todo list plugin to manage, track, and export your daily tasks directly from the launcher.",
-  "version": "0.1.0",
+  "description": "A todo list plugin: manage tasks from the launcher and see the next task in the bar.",
+  "version": "0.3.2",
   "author": "skepr",
   "icon": "checklist_rtl",
-  "type": "launcher",
-  "capabilities": ["launcher", "command-execution"],
-  "component": "./TodoLauncher.qml",
-  "settings": "./TodoSettings.qml",
+  "type": "composite",
+  "capabilities": ["launcher", "dankbar-widget", "command-execution"],
   "trigger": "^",
-  "requires_dms": ">=1.4.0",
-  "requires": ["dms"],
+  "components": {
+    "launcher": "./TodoLauncher.qml",
+    "widget": "./TodoBar.qml"
+  },
+  "settings": "./TodoSettings.qml",
+  "requires_dms": ">=1.5.0",
+  "dependencies": ["dms"],
   "permissions": ["settings_read", "settings_write", "process"]
 }
