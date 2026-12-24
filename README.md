@@ -33,6 +33,11 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
 * **Markdown Export**
   * Export your current and completed tasks into a beautifully structured `.md` file with completion dates.
     <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/main/screenshots/export.png?raw=true" width="400" alt="Exporting Tasks" />
+* **Bar Widget**
+  * The same plugin also lives in the top bar: a pill that shows the next pending task, or a short "No tasks" text.
+  * Clicking the pill opens the launcher straight on the task list.
+  * It refreshes every 5 seconds, so tasks added, completed or edited from the bar or from Obsidian show up on their own.
+    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_pill.png?raw=true" width="480" alt="Next task in the bar" />
 
 
 ## Obsidian Vault
@@ -88,6 +93,24 @@ The tests run the same shell scripts and the same vault operations the plugin us
 
 <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/vault_settings.png?raw=true" width="480" alt="Vault settings" />
 
+## Bar Widget
+
+One plugin, two surfaces. `plugin.json` is a `composite` plugin with a `components` map, so the launcher and the bar pill are the same install:
+
+```json
+"type": "composite",
+"components": {
+  "launcher": "./TodoLauncher.qml",
+  "widget": "./TodoBar.qml"
+}
+```
+
+* The pill shows the first unfinished task in the same order the launcher lists them: folders in settings order, then the file order inside each folder.
+* Clicking it opens the launcher with the trigger already typed (`^`), which is the task list itself — no second UI to keep in sync.
+* Settings: show/hide the pill, which folder it reads from (default: all folders), and the max text length (default 24 characters, `…` after the cut).
+* The pill re-reads the task files every 5 seconds while it is visible; right-click it to refresh immediately.
+* Add it to the bar from DMS: Settings → Bar → add the `Todo` widget. On a vertical bar it shows the icon and the pending count.
+
 ## Installation
 
 ### Nix (flake)
@@ -115,6 +138,8 @@ Clone the repository directly into your DMS plugins directory:
 git clone https://github.com/iskepr/DankTodoLauncher.git ~/.config/DankMaterialShell/plugins/DankTodoLauncher/
 
 ```
+
+The plugin is a `composite` plugin: it loads both `TodoLauncher.qml` (launcher) and `TodoBar.qml` (bar widget) from the same folder.
 
 ## Usage
 

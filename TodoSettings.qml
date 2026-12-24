@@ -467,6 +467,67 @@ PluginSettings {
 
     StyledText {
         width: parent.width
+        text: "Bar widget (زرار البار)"
+        font.pixelSize: Theme.fontSizeMedium
+        font.weight: Theme.fontWeightMedium
+        color: Theme.surfaceText
+    }
+
+    StyledText {
+        width: parent.width
+        text: "الزرار بيعرض أول مهمة مش مكتملة في البار العلوي، والضغط عليه بيفتح اللانشر على قائمة المهام. ضيفه من إعدادات البار في DMS."
+        font.pixelSize: Theme.fontSizeSmall
+        color: Theme.surfaceVariantText
+        wrapMode: Text.WordWrap
+    }
+
+    ToggleSetting {
+        id: barEnabledSetting
+        settingKey: "barEnabled"
+        label: "Show the next task in the bar"
+        description: "إظهار/إخفاء زرار البار"
+        defaultValue: true
+    }
+
+    SelectionSetting {
+        id: barFolderSetting
+        settingKey: "barFolder"
+        label: "Bar folder (فولدر البار)"
+        description: "الفولدر اللي الزرار بيعرض منه. افتراضي: كل الفولدرات"
+        defaultValue: "__all__"
+        options: {
+            var list = [{
+                label: "All folders (كل الفولدرات)",
+                value: "__all__"
+            }];
+            for (var i = 0; i < root.folders.length; i++)
+                list.push({
+                    label: root.folders[i].name,
+                    value: root.folders[i].id
+                });
+            return list;
+        }
+    }
+
+    SliderSetting {
+        settingKey: "barTextLength"
+        label: "Max text length (أقصى طول للنص)"
+        description: "عدد الحروف اللي تظهر في البار قبل القص"
+        defaultValue: 24
+        minimum: 8
+        maximum: 60
+        unit: "chars"
+    }
+
+    Rectangle {
+        width: parent.width
+        height: 1
+        color: Theme.outline
+        opacity: 0.3
+    }
+
+    StyledText {
+        width: parent.width
         text: "Obsidian vault (الڤولت)"
         font.pixelSize: Theme.fontSizeMedium
         font.weight: Theme.fontWeightMedium
