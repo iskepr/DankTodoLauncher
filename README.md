@@ -37,7 +37,8 @@ A lightweight launcher plugin for [DankMaterialShell](https://github.com/AvengeM
   * The same plugin also lives in the top bar: a pill that shows the next pending task, or a short "No tasks" text.
   * Clicking the pill opens the launcher straight on the task list.
   * It refreshes every 5 seconds, so tasks added, completed or edited from the bar or from Obsidian show up on their own.
-    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_pill.png?raw=true" width="480" alt="Next task in the bar" />
+    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_pill.png?raw=true" width="620" alt="Next task in the bar" />
+    <br><img src="https://github.com/iskepr/DankTodoLauncher/blob/feat/folder-routing/screenshots/bar_click.png?raw=true" width="400" alt="The task list the pill opens" />
 
 
 ## Obsidian Vault
