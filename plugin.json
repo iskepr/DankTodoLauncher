@@ -2,7 +2,7 @@
   "id": "todoLauncher",
   "name": "Todo",
   "description": "A todo list plugin: manage tasks from the launcher and see the next task in the bar.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "author": "skepr",
   "icon": "checklist_rtl",
   "type": "composite",

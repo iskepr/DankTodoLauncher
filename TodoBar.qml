@@ -229,63 +229,47 @@ PluginComponent {
             root.refresh();
     }
 
+    // لون النص: التوكنات النشطة جديدة في DMS 2.2، فبنرجع لغيرها لو مش موجودة
+    function pillTextColor() {
+        var plain = Theme.widgetTextColor || Theme.surfaceText || "#ffffff";
+        if (root.pendingCount <= 0)
+            return plain;
+        return Theme.widgetActiveTextColor || plain;
+    }
+
+    // من غير أيقونة: نسخة المستخدم مفيهاش DIcon، والنص لوحده بيفي بالغرض
     horizontalBarPill: Component {
         StyledRect {
-            width: root.barEnabled ? content.implicitWidth + Theme.spacingM * 2 : 0
-            height: root.barEnabled ? parent.widgetThickness : 0
+            width: root.barEnabled ? labelText.implicitWidth + Theme.spacingM * 2 : 0
+            height: root.barEnabled ? (parent.widgetThickness || labelText.implicitHeight + Theme.spacingM * 2) : 0
             visible: root.barEnabled
             radius: Theme.cornerRadius
             color: Theme.surfaceContainerHigh
 
-            Row {
-                id: content
+            StyledText {
+                id: labelText
                 anchors.centerIn: parent
-                spacing: Theme.spacingS
-
-                DIcon {
-                    name: "checklist_rtl"
-                    color: root.pendingCount > 0 ? (Theme.widgetActiveIconColor ?? Theme.widgetIconColor ?? Theme.surfaceText) : (Theme.widgetIconColor ?? Theme.surfaceText)
-                    font.pixelSize: root.iconSize || Theme.fontSizeMedium
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                StyledText {
-                    text: root.label()
-                    color: root.pendingCount > 0 ? (Theme.widgetActiveTextColor ?? Theme.widgetTextColor ?? Theme.surfaceText) : (Theme.widgetTextColor ?? Theme.surfaceText)
-                    font.pixelSize: root.textSize || Theme.fontSizeMedium
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+                text: root.label()
+                color: root.pillTextColor()
+                font.pixelSize: Theme.fontSizeMedium
             }
         }
     }
 
     verticalBarPill: Component {
         StyledRect {
-            width: root.barEnabled ? parent.widgetThickness : 0
-            height: root.barEnabled ? content.implicitHeight + Theme.spacingM * 2 : 0
+            width: root.barEnabled ? (parent.widgetThickness || countText.implicitWidth + Theme.spacingM * 2) : 0
+            height: root.barEnabled ? countText.implicitHeight + Theme.spacingM * 2 : 0
             visible: root.barEnabled
             radius: Theme.cornerRadius
             color: Theme.surfaceContainerHigh
 
-            Column {
-                id: content
+            StyledText {
+                id: countText
                 anchors.centerIn: parent
-                spacing: Theme.spacingS
-
-                DIcon {
-                    name: "checklist_rtl"
-                    color: root.pendingCount > 0 ? (Theme.widgetActiveIconColor ?? Theme.widgetIconColor ?? Theme.surfaceText) : (Theme.widgetIconColor ?? Theme.surfaceText)
-                    font.pixelSize: root.iconSize || Theme.fontSizeMedium
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-
-                StyledText {
-                    visible: root.pendingCount > 0
-                    text: String(root.pendingCount)
-                    color: Theme.widgetActiveTextColor ?? Theme.widgetTextColor ?? Theme.surfaceText
-                    font.pixelSize: Theme.fontSizeSmall
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
+                text: root.pendingCount > 0 ? String(root.pendingCount) : "✓"
+                color: root.pillTextColor()
+                font.pixelSize: Theme.fontSizeSmall
             }
         }
     }
